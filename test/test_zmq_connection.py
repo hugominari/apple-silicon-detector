@@ -3,10 +3,12 @@
 Simple ZMQ connection test script to verify connectivity.
 """
 
-import zmq
 import json
-import numpy as np
 import logging
+import sys
+
+import numpy as np
+import zmq
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -59,15 +61,15 @@ def test_zmq_server(endpoint="ipc:///tmp/cache/zmq_detector"):
     except zmq.ZMQError as e:
         logger.error(f"ZMQ error: {e}")
         return False
-    except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+    except Exception:
+        logger.exception("Unexpected error")
         return False
     finally:
         try:
             socket.close()
             context.term()
         except Exception:
-            pass
+            logger.exception("ZMQ cleanup failed")
 
 
 def test_zmq_bind(endpoint="ipc:///tmp/cache/zmq_detector"):
@@ -88,8 +90,8 @@ def test_zmq_bind(endpoint="ipc:///tmp/cache/zmq_detector"):
     except zmq.ZMQError as e:
         logger.error(f"Bind failed: {e}")
         return False
-    except Exception as e:
-        logger.error(f"Unexpected error: {e}")
+    except Exception:
+        logger.exception("Unexpected error")
         return False
 
 
@@ -118,10 +120,10 @@ def main():
 
     if success:
         logger.info("Test completed successfully")
-        exit(0)
+        sys.exit(0)
     else:
         logger.error("Test failed")
-        exit(1)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
