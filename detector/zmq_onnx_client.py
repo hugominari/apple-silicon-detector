@@ -19,13 +19,11 @@ import json
 import logging
 import os
 import time
-from typing import List, Optional, Tuple
 
 import numpy as np
 import onnxruntime as ort
 import zmq
-
-from model_util import post_process_yolo, post_process_rfdetr, post_process_dfine
+from model_util import post_process_dfine, post_process_rfdetr, post_process_yolo
 
 # Configure logging
 logging.basicConfig(
@@ -42,8 +40,8 @@ class ZmqOnnxClient:
     def __init__(
         self,
         endpoint: str = "ipc:///tmp/cache/zmq_detector",
-        model_path: Optional[str] = "AUTO",
-        providers: Optional[List[str]] = None,
+        model_path: str | None = "AUTO",
+        providers: list[str] | None = None,
     ):
         """
         Initialize the ZMQ ONNX client.
@@ -118,8 +116,8 @@ class ZmqOnnxClient:
 
             logger.debug("ZMQ context and socket initialized successfully")
 
-        except Exception as e:
-            logger.error(f"Failed to initialize ZMQ: {e}")
+        except Exception:
+            logger.exception("Failed to initialize ZMQ")
             self.cleanup()
             raise
 
@@ -143,14 +141,14 @@ class ZmqOnnxClient:
             self.socket.bind(self.endpoint)
             logger.info("Socket reset and rebound successfully")
 
-        except Exception as e:
-            logger.error(f"Failed to reset socket: {e}")
+        except Exception:
+            logger.exception("Failed to reset socket")
             raise
 
     def _create_onnx_session(
         self,
         model_path: str,
-    ) -> Optional[ort.InferenceSession]:
+    ) -> ort.InferenceSession | None:
         """
         Create an ONNX Runtime session using the configured execution providers.
 
@@ -198,11 +196,11 @@ class ZmqOnnxClient:
 
             return session
 
-        except Exception as e:
-            logger.error(f"Failed to create ONNX session: {e}")
+        except Exception:
+            logger.exception("Failed to create ONNX session")
             return None
 
-    def _initialize_onnx_session(self) -> Optional[ort.InferenceSession]:
+    def _initialize_onnx_session(self) -> ort.InferenceSession | None:
         """
         Initialize ONNX Runtime session using the configured execution providers.
 
@@ -255,8 +253,8 @@ class ZmqOnnxClient:
 
             return True
 
-        except Exception as e:
-            logger.error(f"Failed to load model {model_name}: {e}")
+        except Exception:
+            logger.exception(f"Failed to load model {model_name}")
             return False
 
     def _save_model(self, model_name: str, model_data: bytes) -> bool:
@@ -283,11 +281,11 @@ class ZmqOnnxClient:
             logger.info(f"Model saved successfully: {model_name}")
             return True
 
-        except Exception as e:
-            logger.error(f"Failed to save model {model_name}: {e}")
+        except Exception:
+            logger.exception(f"Failed to save model {model_name}")
             return False
 
-    def _decode_request(self, frames: List[bytes]) -> Tuple[np.ndarray, dict]:
+    def _decode_request(self, frames: list[bytes]) -> tuple[np.ndarray, dict]:
         """
         Decode the incoming request frames.
 
@@ -326,8 +324,8 @@ class ZmqOnnxClient:
             tensor = np.frombuffer(tensor_bytes, dtype=dtype).reshape(shape)
             return tensor, header
 
-        except Exception as e:
-            logger.error(f"Failed to decode request: {e}")
+        except Exception:
+            logger.exception("Failed to decode request")
             raise
 
     def _run_inference(self, tensor: np.ndarray, header: dict) -> np.ndarray:
@@ -397,11 +395,11 @@ class ZmqOnnxClient:
 
             return result
 
-        except Exception as e:
-            logger.error(f"ONNX inference failed: {e}")
+        except Exception:
+            logger.exception("ONNX inference failed")
             return self.zero_result
 
-    def _extract_input_hw(self, header: dict) -> Tuple[int, int]:
+    def _extract_input_hw(self, header: dict) -> tuple[int, int]:
         """
         Extract (width, height) from the header and/or tensor shape, supporting
         NHWC/NCHW as well as 3D/4D inputs. Falls back to 320x320 if unknown.
@@ -450,12 +448,14 @@ class ZmqOnnxClient:
                     h, w = shape
                     return int(w), int(h)
         except Exception as e:
-            logger.debug(f"Failed to extract input size from header: {e}")
+            logger.debug(
+                f"Failed to extract input size from header: {e}", exc_info=True
+            )
 
         logger.debug("Falling back to default input size (320x320)")
         return 320, 320
 
-    def _build_response(self, result: np.ndarray) -> List[bytes]:
+    def _build_response(self, result: np.ndarray) -> list[bytes]:
         """
         Build the response message.
 
@@ -479,8 +479,8 @@ class ZmqOnnxClient:
 
             return [header_bytes, result_bytes]
 
-        except Exception as e:
-            logger.error(f"Failed to build response: {e}")
+        except Exception:
+            logger.exception("Failed to build response")
             # Return zero result as fallback
             header = {
                 "shape": [20, 6],
@@ -491,7 +491,7 @@ class ZmqOnnxClient:
             result_bytes = self.zero_result.tobytes(order="C")
             return [header_bytes, result_bytes]
 
-    def _handle_model_request(self, header: dict) -> List[bytes]:
+    def _handle_model_request(self, header: dict) -> list[bytes]:
         """
         Handle model availability request.
 
@@ -550,7 +550,7 @@ class ZmqOnnxClient:
 
         return [json.dumps(response_header).encode("utf-8")]
 
-    def _handle_model_data(self, header: dict, model_data: bytes) -> List[bytes]:
+    def _handle_model_data(self, header: dict, model_data: bytes) -> list[bytes]:
         """
         Handle model data transfer.
 
@@ -595,7 +595,7 @@ class ZmqOnnxClient:
 
         return [json.dumps(response_header).encode("utf-8")]
 
-    def _build_error_response(self, error_msg: str) -> List[bytes]:
+    def _build_error_response(self, error_msg: str) -> list[bytes]:
         """Build an error response message."""
         error_header = {"error": error_msg}
         return [json.dumps(error_header).encode("utf-8")]
@@ -665,8 +665,8 @@ class ZmqOnnxClient:
                         try:
                             self._reset_socket()
                             continue
-                        except Exception as reset_error:
-                            logger.error(f"Failed to reset socket: {reset_error}")
+                        except Exception:
+                            logger.exception("Failed to reset socket")
                             break
                     else:
                         # Send error response for other ZMQ errors
@@ -674,13 +674,13 @@ class ZmqOnnxClient:
                         self._send_error_response(str(e))
 
                 except Exception as e:
-                    logger.error(f"Unexpected error: {e}")
+                    logger.exception("Unexpected error")
                     self._send_error_response(str(e))
 
         except KeyboardInterrupt:
             logger.info("Shutting down server...")
-        except Exception as e:
-            logger.error(f"Server error: {e}")
+        except Exception:
+            logger.exception("Server error")
         finally:
             self.cleanup()
 
@@ -693,8 +693,8 @@ class ZmqOnnxClient:
                 self.zero_result.tobytes(order="C"),
             ]
             self.socket.send_multipart(error_response)
-        except Exception as send_error:
-            logger.error(f"Failed to send error response: {send_error}")
+        except Exception:
+            logger.exception("Failed to send error response")
 
     def cleanup(self):
         """Clean up resources."""
@@ -706,8 +706,8 @@ class ZmqOnnxClient:
                 self.context.term()
                 self.context = None
             logger.info("Cleanup completed")
-        except Exception as e:
-            logger.error(f"Cleanup error: {e}")
+        except Exception:
+            logger.exception("Cleanup error")
 
 
 def main():
